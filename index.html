@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customize WooCommerce with Hooks | Demo</title>
+  <link rel="icon" href="data:,">
+  <link rel="canonical" href="https://blog.zimin.dev/woocommerce-hooks-customize-cart-checkout-without-plugins/">
+  <style>
+    /* demo page: background, font and form controls */
+    :root { color-scheme: dark; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font: 1rem/1.5 system-ui, sans-serif; color: #e6edf3; background: #0d1117; }
+    a { color: #79c0ff; }
+    code { padding: 2px 6px; background: #21262d; border-radius: 5px; }
+    button { padding: 11px 20px; font: inherit; color: #fff; background: #1f6feb; border: 0; border-radius: 10px; cursor: pointer; }
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea { padding: 10px 12px; font: inherit; border: 2px solid #484f58; border-radius: 10px; }
+  </style>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<label for="code">Change the code and press Run (or Ctrl+Enter). Helpers of this demo: demo()</label>
+<textarea id="code" rows="16" spellcheck="false" autocapitalize="off">&lt;?php
+// a box for each pizza, delivery is free from 500
+add_action('woocommerce_cart_calculate_fees', function (WC_Cart $cart) {
+    $boxes = 0;
+    foreach ($cart-&gt;get_cart() as $item) {
+        if (has_term('pizza', 'product_cat', $item['product_id'])) {
+            $boxes += $item['quantity'];
+        }
+    }
+    if ($boxes) {
+        $cart-&gt;add_fee('Boxes', $boxes * 10);
+    }
+    if ($cart-&gt;get_subtotal() &lt; 500) {
+        $cart-&gt;add_fee('Delivery', 60);
+    }
+});
+
+// every third pizza is half price
+add_action('woocommerce_before_calculate_totals', function (WC_Cart $cart) {
+    foreach ($cart-&gt;get_cart() as $item) {
+        if ($item['quantity'] &gt;= 3) {
+            $price = (float) $item['data']-&gt;get_regular_price();
+            $free = intdiv($item['quantity'], 3);
+            $item['data']-&gt;set_price($price - $price * 0.5 * $free / $item['quantity']);
+        }
+    }
+});
+
+// a minimum order
+add_action('woocommerce_check_cart_items', function () {
+    if (WC()-&gt;cart-&gt;get_subtotal() &lt; 200) {
+        wc_add_notice('The minimum order is ' . wc_price(200), 'error');
+    }
+});
+
+// a label instead of a dry "In stock"
+add_filter('woocommerce_get_availability_text', function ($text, WC_Product $product) {
+    $left = $product-&gt;get_stock_quantity();
+    return $left &amp;&amp; $left &lt; 5 ? "Only $left left, hurry up" : $text;
+}, 10, 2);
+
+function show_cart(array $items): void
+{
+    $cart = WC()-&gt;cart;
+    $cart-&gt;empty_cart();
+    foreach ($items as $sku =&gt; $amount) {
+        $cart-&gt;add_to_cart(wc_get_product_id_by_sku($sku), $amount);
+    }
+    $cart-&gt;calculate_totals();
+    $money = fn ($sum) =&gt; html_entity_decode(wp_strip_all_tags(wc_price($sum)));
+    foreach ($cart-&gt;get_cart() as $item) {
+        echo $item['data']-&gt;get_name(), ' × ', $item['quantity'], ' = ', $money($item['line_total']), "\n";
+    }
+    foreach ($cart-&gt;get_fees() as $fee) {
+        echo '  + ', $fee-&gt;name, ': ', $money($fee-&gt;total), "\n";
+    }
+    echo 'Total: ', $money($cart-&gt;get_total('edit')), "\n";
+    wc_clear_notices();
+    do_action('woocommerce_check_cart_items');
+    foreach (wc_get_notices('error') as $notice) {
+        echo '⛔ ', html_entity_decode(wp_strip_all_tags($notice['notice'])), "\n";
+    }
+    echo "\n";
+}
+
+demo(function () {
+    wc_load_cart();
+    show_cart(['drink-1' =&gt; 2]);
+    show_cart(['pizza-1' =&gt; 1, 'drink-1' =&gt; 1]);
+    show_cart(['pizza-1' =&gt; 3]);
+
+    foreach (['pizza-1', 'pizza-2', 'pizza-3'] as $sku) {
+        $product = wc_get_product(wc_get_product_id_by_sku($sku));
+        echo $product-&gt;get_name(), ': ', $product-&gt;get_availability()['availability'], "\n";
+    }
+});</textarea>
+<button type="button" id="run">▶ Run</button>
+<span id="status" role="status">A saved result. Run downloads PHP and WordPress (11 MB)</span>
+<pre id="output" tabindex="0">
+Lemonade × 2 = 120 ₴
+  + Delivery: 60 ₴
+Total: 180 ₴
+⛔ The minimum order is 200 ₴
+
+Margherita × 1 = 180 ₴
+Lemonade × 1 = 60 ₴
+  + Delivery: 60 ₴
+  + Boxes: 10 ₴
+Total: 310 ₴
+
+Margherita × 3 = 450 ₴
+  + Delivery: 60 ₴
+  + Boxes: 30 ₴
+Total: 540 ₴
+
+Margherita: 20 in stock
+Pepperoni: Only 3 left, hurry up
+Four Cheeses: Out of stock
+</pre>
+  <script src="script.js"></script>
+</body>
+</html>
